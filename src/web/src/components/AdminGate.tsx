@@ -9,11 +9,14 @@ import { t } from "../lib/i18n.ts";
  */
 export function AdminGate({
   protectedMode,
+  authChecked = true,
   entryAllowed = true,
   onAuthChange,
   children,
 }: {
   protectedMode: boolean;
+  /** 服务端是否需要密码还没问清楚前，登录门不能当作免密放行 */
+  authChecked?: boolean;
   entryAllowed?: boolean;
   onAuthChange?: (authed: boolean) => void;
   children: React.ReactNode;
@@ -23,9 +26,10 @@ export function AdminGate({
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
 
-  // 服务端没开保护时，登录门形同虚设
+  // 服务端是否需要密码还没问清楚之前，既不能放行也不能判拒绝
   useEffect(() => {
     let alive = true;
+    if (!authChecked) return;
     if (!entryAllowed) setAuthed(false);
     else if (!protectedMode) setAuthed(true);
     else if (getToken()) {
@@ -34,9 +38,9 @@ export function AdminGate({
         if (alive) { setAuthed(ok); onAuthChange?.(ok); }
       }).catch(() => { if (alive) setError(t("无法验证管理凭据，请重试")); })
         .finally(() => { if (alive) setChecking(false); });
-    }
+    } else setAuthed(false);
     return () => { alive = false; };
-  }, [protectedMode, onAuthChange, entryAllowed]);
+  }, [authChecked, protectedMode, onAuthChange, entryAllowed]);
 
   useEffect(() => {
     const expire = () => { setAuthed(false); setError(t("管理凭据已失效，请重新登录")); onAuthChange?.(false); };
@@ -47,6 +51,7 @@ export function AdminGate({
   if (!entryAllowed) {
     return <div role="alert" className="panel mx-auto max-w-sm p-6 text-[13px] leading-relaxed text-ink-600">{t("此域名不开放管理登录，请从站长配置的专用管理入口访问。普通登录与个人推送不受影响。")}</div>;
   }
+  if (!authChecked) return null;
   if (!protectedMode || authed) {
     return (
       <div className="space-y-3">

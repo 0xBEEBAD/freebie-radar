@@ -46,7 +46,7 @@ import { FeedViewSwitch } from "./components/FeedViewSwitch.tsx";
 import { FeedToolbar } from "./components/FeedToolbar.tsx";
 import { ActiveFilters, type FilterKey } from "./components/ActiveFilters.tsx";
 import { SourcePanel } from "./components/SourcePanel.tsx";
-import { ADMIN_AUTH_EVENT } from "./lib/auth.ts";
+import { ADMIN_AUTH_EVENT, getToken } from "./lib/auth.ts";
 import { t } from "./lib/i18n.ts";
 import { DEFAULT_FEED_STATE, buildFeedQuery, buildStatsQuery, countAdditionalFilters, feedPolicyLabels, readFeedState, writeFeedSearch, type FeedState } from "./lib/feedQuery.ts";
 import { configurationBase, configurationScope, readTab, readWorkspaceScope, tabUrl, type Tab, type WorkspaceScope } from "./lib/navigation.ts";
@@ -222,7 +222,7 @@ const ADMIN_ENTRIES = [
 export function App() {
   const [tab, setTab] = useState<Tab>(() => readTab(typeof location === "undefined" ? "" : location.hash));
   const [initialFeed] = useState(() => readFeedState(typeof location === "undefined" ? "" : location.search));
-  const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScope>(() => readWorkspaceScope(typeof location === "undefined" ? "" : location.search));
+  const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScope>(() => getToken() ? "site" : readWorkspaceScope(typeof location === "undefined" ? "" : location.search));
   const [detail, setDetail] = useState<Item | null>(null);
   const [quickBlock, setQuickBlock] = useState<Item | null>(null);
   // 合并组展开：记录展开的条目 id 与其同福利的其他来源
@@ -272,6 +272,8 @@ export function App() {
       .finally(() => setAuthChecked(true));
   }, []);
   const adminReady = authChecked && adminAuthed;
+  // 管理凭据一生效就落到全站作用范围：管理区里的订阅/屏蔽词/推送都是站级写入
+  useEffect(() => { if (adminAuthed) setWorkspaceScope("site"); }, [adminAuthed]);
 
   const boot = useBootstrap();
   const bootData = boot.data;
@@ -1157,7 +1159,7 @@ export function App() {
             }
           >
           {(tab === "admin" || (ADMIN_TABS.has(tab) && !((tab === "rules" || tab === "push") ? canConfigure : adminReady))) && (
-            <AdminGate protectedMode={protectedMode} entryAllowed={adminEntryAllowed} onAuthChange={setAdminAuthed}>
+            <AdminGate protectedMode={protectedMode} authChecked={authChecked} entryAllowed={adminEntryAllowed} onAuthChange={setAdminAuthed}>
               <div className="admin-entries grid gap-x-8 sm:grid-cols-2">
                 {ADMIN_ENTRIES.map((entry) => (
                   <button

@@ -524,6 +524,34 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_items_status_time
     ON items(status, COALESCE(published_at, first_seen_at) DESC);
   `,
+  /* v32：外部检索源 —— 只读外部 API，结果永不落 items；配一张短缓存表省掉重复外呼 */
+  `
+  CREATE TABLE IF NOT EXISTS external_providers (
+    id         TEXT PRIMARY KEY,
+    label      TEXT NOT NULL,
+    builtin    INTEGER NOT NULL DEFAULT 0,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    config     TEXT NOT NULL DEFAULT '{}',
+    sort       INTEGER NOT NULL DEFAULT 100,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS external_cache (
+    provider   TEXT NOT NULL,
+    q_key      TEXT NOT NULL,
+    hits       TEXT NOT NULL DEFAULT '[]',
+    fetched_at TEXT NOT NULL,
+    PRIMARY KEY (provider, q_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_external_cache_time ON external_cache(fetched_at);
+  INSERT OR IGNORE INTO external_providers (id, label, builtin, enabled, config, sort, created_at)
+    VALUES ('searchgal', 'SearchGal · Galgame', 1, 1, '{"baseUrl":"https://netlify.api.searchgal.top","perSite":8}', 10, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+  /* PanSou 默认停用：必须先自建实例（docker run ghcr.io/fish2018/pansou）再填 baseUrl，否则只会刷错误 */
+  INSERT OR IGNORE INTO external_providers (id, label, builtin, enabled, config, sort, created_at)
+    VALUES ('pansou', 'PanSou · 网盘资源', 1, 0, '{"baseUrl":"","perType":6}', 20, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+  /* SearXNG 同理默认停用：自建实例 + settings.yml 开 json 才有输出 */
+  INSERT OR IGNORE INTO external_providers (id, label, builtin, enabled, config, sort, created_at)
+    VALUES ('searxng', 'SearXNG · 网页搜索', 1, 0, '{"baseUrl":"","categories":""}', 30, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+  `,
 ];
 
 export function dbPath(): string {

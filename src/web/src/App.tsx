@@ -26,6 +26,7 @@ import {
   Code,
   CheckCheck,
   Flame,
+  Globe,
   Newspaper,
   TrendingUp,
   MapPin,
@@ -43,13 +44,14 @@ import { LangSwitch } from "./components/LangSwitch.tsx";
 import { ThemeSwitch } from "./components/ThemeSwitch.tsx";
 import { WorkspaceScopeBar } from "./components/WorkspaceScope.tsx";
 import { FeedViewSwitch } from "./components/FeedViewSwitch.tsx";
+import { SearchPage } from "./components/SearchPage.tsx";
 import { FeedToolbar } from "./components/FeedToolbar.tsx";
 import { ActiveFilters, type FilterKey } from "./components/ActiveFilters.tsx";
 import { SourcePanel } from "./components/SourcePanel.tsx";
 import { ADMIN_AUTH_EVENT, getToken } from "./lib/auth.ts";
 import { t } from "./lib/i18n.ts";
 import { DEFAULT_FEED_STATE, buildFeedQuery, buildStatsQuery, countAdditionalFilters, feedPolicyLabels, readFeedState, writeFeedSearch, type FeedState } from "./lib/feedQuery.ts";
-import { configurationBase, configurationScope, readTab, readWorkspaceScope, tabUrl, type Tab, type WorkspaceScope } from "./lib/navigation.ts";
+import { configurationBase, configurationScope, readSearchState, readTab, readWorkspaceScope, searchUrl, tabUrl, type Tab, type WorkspaceScope } from "./lib/navigation.ts";
 import {
   guestAddBlock,
   guestBatch,
@@ -392,6 +394,10 @@ export function App() {
   const [mobileFilterBar, setMobileFilterBar] = useState(false);
   const [advancedFilters, setAdvancedFilters] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  /** 外部检索页的入口状态：从搜索框跳过去时带上了当前关键词 */
+  const [searchSeed, setSearchSeed] = useState<{ q: string; sources: string[] }>(() =>
+    readSearchState(typeof location === "undefined" ? "" : location.hash),
+  );
 
   useEffect(() => {
     const onSlash = (e: KeyboardEvent) => {
@@ -766,6 +772,7 @@ export function App() {
     { key: "feed", label: t("资源流"), icon: Activity },
     { key: "hot", label: t("今日热点"), icon: Flame },
     { key: "digest", label: t("每日精选"), icon: Radar },
+    { key: "search", label: t("外部检索"), icon: Globe },
     ...(me ? [{ key: "me" as Tab, label: t("账号与通知"), icon: User }] : []),
     ...(!adminReady && me ? [
       { key: "rules" as Tab, label: t("我的订阅与屏蔽"), icon: ShieldBan, badge: blockRules.data?.rules.length },
@@ -970,7 +977,8 @@ export function App() {
           </div>
         )}
         {/* 搜索框（/ 快捷键聚焦） */}
-        <div className="relative mt-2.5 lg:mt-0">
+        <div className="mt-2.5 flex items-center gap-1.5 lg:mt-0">
+          <div className="relative min-w-0 flex-1">
           <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-400" />
           <input
             ref={searchRef}
@@ -1008,12 +1016,29 @@ export function App() {
               /
             </kbd>
           )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              // 不再开抽屉：外部检索有自己的页面，这里只把当前关键词带过去
+              const word = debounced.trim();
+              history.replaceState(null, "", searchUrl(location.pathname, location.search, word, []));
+              setSearchSeed({ q: word, sources: [] });
+              setTab("search");
+            }}
+            disabled={!debounced.trim()}
+            title={t("外部资源检索（第三方来源，未经验证）")}
+            aria-label={t("外部资源检索")}
+            className="shrink-0 rounded-md border border-ink-200 bg-surface p-1.5 text-ink-400 transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Globe size={14} />
+          </button>
         </div>
 
         {/* 导航：手机横向可滚 + 右侧账号，桌面纵列无边框 */}
         <div className="-mx-3.5 mt-2.5 flex items-center gap-1.5 px-3.5 pb-0.5 lg:mx-0 lg:mt-0 lg:block lg:px-0 lg:pb-0">
           <nav ref={mobileNavRef} aria-label={t("页面导航")} className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto lg:block lg:flex-none lg:space-y-0.5 lg:overflow-visible">
-          {tabs.slice(0, 3).map((t) => (
+          {tabs.slice(0, 4).map((t) => (
             <button
               key={t.key}
               type="button"
@@ -1045,8 +1070,8 @@ export function App() {
             </button>
           ))}
           <div className="mx-1 h-4 w-px shrink-0 self-center bg-ink-200 lg:hidden" />
-          {tabs.slice(3).map((t, index) => {
-            const previous = tabs[index + 2];
+          {tabs.slice(4).map((t, index) => {
+            const previous = tabs[index + 3];
             const group = navigationGroup(t.key);
             return <Fragment key={t.key}>
               {(index === 0 || !previous || group !== navigationGroup(previous.key)) && <div className="hidden px-2.5 pt-3 pb-1 text-[12px] font-medium text-ink-500 lg:block">{group}</div>}
@@ -1576,6 +1601,14 @@ export function App() {
             </>
           )}
 
+
+          {tab === "search" && (
+            <SearchPage
+              key={`${searchSeed.q}|${searchSeed.sources.join(",")}`}
+              initialQuery={searchSeed.q}
+              initialSources={searchSeed.sources}
+            />
+          )}
           {tab === "hot" && (
             <HotPanel
               report={hot.data}
@@ -1967,6 +2000,8 @@ export function App() {
       )}
 
       {rssOpen && bootData && <RssModal boot={bootData} currentQuery={query} onClose={() => setRssOpen(false)} />}
+
+      
     </div>
   );
 }

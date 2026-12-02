@@ -21,6 +21,7 @@ import { EN_PUSH } from "./i18n/en/push.ts";
 import { EN_OPS } from "./i18n/en/ops.ts";
 import { EN_AI } from "./i18n/en/ai.ts";
 import { EN_USERPUSH } from "./i18n/en/userpush.ts";
+import { EN_EXTERNAL } from "./i18n/en/external.ts";
 import { EN_ADMIN } from "./i18n/en/admin.ts";
 import { EN_MISC } from "./i18n/en/misc.ts";
 
@@ -44,6 +45,7 @@ const EN: Record<string, string> = {
   ...EN_OPS,
   ...EN_AI,
   ...EN_USERPUSH,
+  ...EN_EXTERNAL,
 };
 
 function isLang(value: unknown): value is Lang {

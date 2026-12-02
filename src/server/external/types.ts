@@ -1,0 +1,72 @@
+/**
+ * 外部检索（external search）契约。
+ *
+ * 与 collectors 刻意保持两套：collector 是「无参 + cursor + 增量 + 自动进 enrich/dedup/push」，
+ * 这里是「有参 + 一次性 + 用户触发 + 永不进 items」。
+ * 两者唯一允许的交叉是按 url_key 认出「库内已有」的那条，复用它已验证的卡片。
+ */
+import type { HttpClient } from "../http.ts";
+
+/** 一条外部命中。字段是各源的交集，拿不到就留空，不做臆测填充。 */
+export type ExternalHit = {
+  title: string;
+  url: string;
+  summary?: string | null;
+  imageUrl?: string | null;
+  publishedAt?: string | null;
+  /** 上游自己标的门槛标签（NoReq/Login/...），未经核实，UI 必须标出处 */
+  tags?: string[];
+  /** 网盘提取码 —— SearchGal 没有，但网盘类搜索一定有，先留好位置 */
+  extractCode?: string | null;
+  size?: string | null;
+  provider: string;
+  providerLabel: string;
+  /** 命中 items.url_key 时回填，UI 用它把「库内已有」置顶 */
+  existingItemId?: number | null;
+};
+
+export type ExternalContext = {
+  query: string;
+  limit: number;
+  config: Record<string, unknown>;
+  timeoutMs: number;
+  http: HttpClient;
+  log: (message: string) => void;
+};
+
+export type ExternalProvider = {
+  id: string;
+  label: string;
+  defaults?: { enabled?: boolean; timeoutMs?: number; config?: Record<string, unknown> };
+  search(ctx: ExternalContext): Promise<ExternalHit[]>;
+};
+
+/** 一个源跑完的结果，也是 SSE 单帧的载荷 */
+export type ProviderStatus = {
+  provider: string;
+  label: string;
+  ok: boolean;
+  hits: ExternalHit[];
+  error?: string;
+  cached?: boolean;
+  elapsedMs?: number;
+};
+
+export function pickStr(v: unknown, max = 400): string {
+  const s = typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
+  return s.length > max ? s.slice(0, max) : s;
+}
+
+/** 只放行 http(s) 与 magnet/ed2k（网盘源会直接给磁力链），挡掉 javascript:/data: 这类可执行入口 */
+export function safeUrl(v: unknown): string {
+  const s = pickStr(v, 2048);
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    // 用原串而非 u.toString()：URL 规范化会改写 magnet/ed2k 的参数顺序，破坏客户端识别
+    const ok = u.protocol === "http:" || u.protocol === "https:" || u.protocol === "magnet:" || u.protocol === "ed2k:";
+    return ok ? s : "";
+  } catch {
+    return "";
+  }
+}

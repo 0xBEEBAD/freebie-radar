@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
-import { Activity, Check, Copy, Database, ExternalLink, Gauge, KeyRound, Loader2, Pencil, Play, Plus, Rss, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { Activity, Check, Copy, Database, ExternalLink, Gauge, Globe, KeyRound, Loader2, Pencil, Play, Plus, Rss, Search, ShieldCheck, Trash2, X } from "lucide-react";
+import { ExternalProvidersPanel } from "./ExternalProvidersPanel.tsx";
 import {
   CATEGORY_LABEL,
   KIND_LABEL,
@@ -63,7 +64,7 @@ function sourceHints(source: Source): { category: string; kind: string } {
   return { category: fixed ? t("固定 · {v}", { v: categoryHintLabel(fixed) }) : pick("categoryHint"), kind: pick("kindHint") };
 }
 
-type OpsTab = "sources" | "runs" | "quality" | "retention";
+type OpsTab = "sources" | "runs" | "quality" | "retention" | "external";
 type FeedRow = {
   url: string;
   limit: string;
@@ -794,6 +795,7 @@ export function OpsPanel({
             { key: "runs" as OpsTab, label: t("采集记录 ({n})", { n: runs.length }), icon: Activity },
             { key: "quality" as OpsTab, label: t("来源质量榜"), icon: Gauge },
             { key: "retention" as OpsTab, label: t("数据保留与清理"), icon: Database },
+            { key: "external" as OpsTab, label: t("外部检索源"), icon: Globe },
           ].map((tab) => (
             <button
               key={tab.key}
@@ -1596,6 +1598,8 @@ export function OpsPanel({
           </div>
         </div>
       )}
+
+      {subTab === "external" && <ExternalProvidersPanel />}
 
       {subTab === "retention" && (
         <div className="panel space-y-4 p-5">

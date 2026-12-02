@@ -1,4 +1,6 @@
 import type { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { deleteProvider, exportAllProviders, exportProvider, importProviders, listProviderRows, saveProvider, searchExternal } from "./external/index.ts";
 import { all, get, run, tx, dbRevision, type SqlValue } from "./db.ts";
 import { registerSecurity, registerPublicCache, limitUserAction, adminHostAllowed } from "./security.ts";
 import { reconcileSourceCategory, getSourceHints, getManualClassification } from "./source-settings.ts";
@@ -658,12 +660,32 @@ const PUBLIC_GET_EXACT = new Set([
   "/api/source-quality",
   "/api/site/bootstrap",
   "/api/rss",
+  "/api/external/providers",
 ]);
 
-const PUBLIC_GET_PREFIX = ["/api/items/", "/api/digests/"];
+/* 外部检索是公开功能：结果不进时间线、不进推送，且路由自带滑动窗口限流。 */
+const PUBLIC_GET_PREFIX = ["/api/items/", "/api/digests/", "/api/external/search"];
 
 let warnedNoAdminToken = false;
 let warnedAdminLocked = false;
+
+/**
+ * 外部检索会外呼第三方，按客户端做滑动窗口硬上限：
+ * 登录用户 20 次/分钟，访客 8 次/分钟（访客只能按 IP 归并，反代下可能共用，宁可紧一点）。
+ */
+const externalQuota = new Map<string, number[]>();
+function takeExternalQuota(key: string, limit: number, windowMs = 60_000): number {
+  const now = Date.now();
+  const hits = (externalQuota.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (hits.length >= limit) {
+    externalQuota.set(key, hits);
+    return Math.max(1, Math.ceil((windowMs - (now - (hits[0] ?? now))) / 1000));
+  }
+  hits.push(now);
+  externalQuota.set(key, hits);
+  if (externalQuota.size > 2000) externalQuota.clear();
+  return 0;
+}
 
 export function registerApi(app: Hono) {
   registerSecurity(app);
@@ -2183,6 +2205,130 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
   };
   app.get("/rss.xml", publicFeed);
   app.get("/api/rss", publicFeed);
+
+  /* 外部检索：走第三方搜索源，结果永不落 items。红线见 external/index.ts 头注释。 */
+  app.get("/api/external/providers", (c) =>
+    c.json({
+      providers: listProviderRows().map((r) => ({
+        id: r.id,
+        label: r.label,
+        builtin: r.builtin === 1,
+        enabled: r.enabled === 1,
+      })),
+    }),
+  );
+
+  /* 管理用的完整配置列表：不在公开白名单里，需要 ADMIN_TOKEN。 */
+  app.get("/api/external/providers/config", (c) =>
+    c.json({
+      providers: listProviderRows().map((r) => ({
+        id: r.id,
+        label: r.label,
+        builtin: r.builtin === 1,
+        enabled: r.enabled === 1,
+        config: r.configParsed,
+      })),
+    }),
+  );
+
+  /* 源定义分享：导出脱敏后的 JSON，导入支持单源 / {sources:[...]} / 摊平写法。 */
+  app.get("/api/external/providers/export", (c) => c.json(exportAllProviders()));
+
+  app.get("/api/external/providers/:id/export", (c) => {
+    const item = exportProvider(c.req.param("id"));
+    return item ? c.json(item) : c.json({ error: "源不存在" }, 404);
+  });
+
+  app.post("/api/external/providers/import", async (c) => {
+    let body: Record<string, unknown>;
+    try {
+      body = (await c.req.json()) as Record<string, unknown>;
+    } catch {
+      return c.json({ error: "请求体必须是 JSON" }, 400);
+    }
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const url = typeof body.url === "string" ? body.url.trim() : "";
+    if (!text && !url) {
+      // 也允许把源定义 / 索引当作请求体直接发过来（脚本和 curl 更好用）
+      if (typeof body.id === "string" || Array.isArray(body.sources)) return c.json(importProviders(body));
+      return c.json({ error: "缺少 text 或 url，或源定义对象" }, 400);
+    }
+
+    let payload: unknown;
+    try {
+      if (text) {
+        payload = JSON.parse(text);
+      } else {
+        const target = new URL(url);
+        if (target.protocol !== "https:" && target.protocol !== "http:") throw new Error("url 必须是 http(s)");
+        const res = await fetch(target.toString(), { signal: AbortSignal.timeout(15_000) });
+        if (!res.ok) throw new Error(`拉取失败：HTTP ${res.status}`);
+        payload = JSON.parse(await res.text());
+      }
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+    return c.json(importProviders(payload));
+  });
+
+  app.put("/api/external/providers/:id", async (c) => {
+    const id = c.req.param("id");
+    let body: { label?: string; enabled?: boolean; config?: unknown };
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      return c.json({ error: "请求体必须是 JSON" }, 400);
+    }
+    try {
+      saveProvider({
+        id,
+        label: typeof body.label === "string" ? body.label : undefined,
+        enabled: body.enabled !== false,
+        config: body.config && typeof body.config === "object" && !Array.isArray(body.config)
+          ? (body.config as Record<string, unknown>)
+          : {},
+      });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+    return c.json({ ok: true });
+  });
+
+  app.delete("/api/external/providers/:id", (c) => {
+    try {
+      return deleteProvider(c.req.param("id")) ? c.json({ ok: true }) : c.json({ error: "源不存在" }, 404);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.get("/api/external/search", async (c) => {
+    const q = (c.req.query("q") ?? "").trim();
+    if (!q) return c.json({ error: "缺少关键词" }, 400);
+    if (q.length > 100) return c.json({ error: "关键词过长（100 字符以内）" }, 400);
+    const id = identityOf(c);
+    const ip = (c.req.header("x-forwarded-for") ?? "").split(",")[0]?.trim() || "";
+    const key = id.user ? `u${id.user.id}` : ip || "anon";
+    const wait = takeExternalQuota(key, id.user ? 20 : 8);
+    if (wait) {
+      c.header("Retry-After", String(wait));
+      return c.json({ error: `外部检索过于频繁，请 ${wait} 秒后重试`, retryAfter: wait }, 429);
+    }
+    const providerIds = (c.req.query("providers") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const skipCache = c.req.query("refresh") === "1";
+    return streamSSE(c, async (sse) => {
+      try {
+        await searchExternal({ query: q, limit: 80, providerIds, skipCache }, async (ev) => {
+          await sse.writeSSE({ data: JSON.stringify(ev) });
+        });
+      } catch (err) {
+        await sse.writeSSE({
+          event: "error",
+          data: JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
+        });
+      }
+    });
+  });
 
   app.get("/rss/u/:file", (c) => {
     const file = c.req.param("file");

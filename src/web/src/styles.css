@@ -446,6 +446,9 @@ html[data-theme="dark"] {
 .filter-category .panel { max-width: calc(100vw - 32px); }
 .site-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); inset: 0; margin: auto; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--color-ink-900); }
 .site-dialog::backdrop { background: rgb(17 19 24 / .35); }
+/* 外部检索抽屉比默认弹窗宽：一条结果是「标题 + 站点/门槛标签」两行，520px 会挤成三行。
+   注意 .site-dialog 是非 layer 样式，优先级高于 @layer utilities，所以宽度只能在这里覆盖。 */
+.site-dialog.site-dialog-wide { width: min(880px, calc(100vw - 32px)); }
 body:has(.site-dialog[open]) { overflow: hidden; }
 @media (max-width: 639px) {
   .first-visit-notice { padding: 7px 14px; gap: 8px; }

@@ -93,26 +93,40 @@ export function createGenericProvider(row: {
 
       const map = spec.fieldMap ?? {};
       const perLimit = Math.min(Math.max(Number(spec.limit ?? ctx.limit) || ctx.limit, 1), MAX_LIMIT);
+      /** 取字段：支持点路径；含 {…} 时当模板拼接（archive.org/steam/hf 这类没有现成 URL 的接口全靠它）；数组取首项。 */
+      const take = (item: Record<string, unknown>, field: string): unknown => {
+        const spec2 = pickStr(map[field], 200);
+        if (!spec2) return undefined;
+        if (spec2.includes("{")) {
+          const glued = spec2.replace(/\{([^}]+)\}/g, (_m, path: string) => {
+            const v = dig(item, path.trim());
+            return v == null ? "" : String(Array.isArray(v) ? v[0] : v);
+          });
+          return field === "url" ? glued : pickStr(glued, 400);
+        }
+        const v = dig(item, spec2);
+        return Array.isArray(v) ? v[0] : v;
+      };
       const out: ExternalHit[] = [];
       const seen = new Set<string>();
       for (const raw of list) {
         if (out.length >= Math.min(perLimit, ctx.limit)) break;
         if (!raw || typeof raw !== "object") continue;
         const item = raw as Record<string, unknown>;
-        const title = pickStr(dig(item, pickStr(map.title, 120) || "title"), 200);
-        const itemUrl = safeUrl(dig(item, pickStr(map.url, 120) || "url"));
+        const title = pickStr(take(item, "title"), 200);
+        const itemUrl = safeUrl(take(item, "url"));
         if (!title || !itemUrl || seen.has(itemUrl)) continue;
         seen.add(itemUrl);
-        const take = (field: string) => pickStr(dig(item, pickStr(map[field], 120)), 400);
-        const tags = dig(item, pickStr(map.tags, 120));
+        const field = (name: string) => pickStr(take(item, name), 400);
+        const tags = take(item, "tags");
         out.push({
           title,
           url: itemUrl,
-          summary: take("summary") || null,
-          imageUrl: safeUrl(dig(item, pickStr(map.imageUrl, 120))) || null,
-          publishedAt: take("publishedAt") || null,
-          extractCode: take("extractCode") || null,
-          size: take("size") || null,
+          summary: field("summary") || null,
+          imageUrl: safeUrl(take(item, "imageUrl")) || null,
+          publishedAt: field("publishedAt") || null,
+          extractCode: field("extractCode") || null,
+          size: field("size") || null,
           tags: Array.isArray(tags) ? tags.map((t) => pickStr(t, 24)).filter(Boolean).slice(0, 6) : undefined,
           provider: row.id,
           providerLabel: row.label,

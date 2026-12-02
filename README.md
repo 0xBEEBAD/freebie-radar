@@ -92,6 +92,7 @@
 - **三个内置源都可自建**：SearchGal（galgame）、PanSou（网盘/磁力/ed2k）、SearXNG（网页兜底）。后两个需自行部署，在「管理区 → 数据源运维 → 外部检索源」填 `baseUrl` 后启用。
 - **红线**：结果不落 `items`，不进时间线 / 每日精选 / RSS / 推送，不参与打分。仅当链接 `url_key` 命中已采集条目时，标绿置顶为「库内已有」。
 - **可分享**：每个源能导出脱敏 JSON（token 与鉴权 header 会清空），「导出全部」给一份 `{version:1, sources:[...]}` 索引；导入支持粘贴 JSON 或填索引 URL。把索引放到 GitHub raw 上就是别人能一键接入的源仓库；内置源不接受导入覆盖。
+- **插件商店**：「管理区 → 数据源运维 → 外部检索源 → 插件商店」里 13 个源一键安装（SearchGal / PanSou / SearXNG + Internet Archive、Steam、Hacker News、Stack Exchange、Crossref、Hugging Face、维基百科、iTunes、npm、GitHub）。纯配置式的装完立刻能用；需自建服务的给出部署命令，填了 `baseUrl` 再启用。每张卡片都有「检测」按钮，用当前配置真跑一次查询。
 
 ---
 

@@ -13,6 +13,7 @@ import { all, run } from "../db.ts";
 import { urlKey } from "../enrich/normalize.ts";
 import { createHttp } from "../http.ts";
 import { createGenericProvider } from "./generic.ts";
+import { CATALOG, findCatalogEntry, type CatalogEntry } from "./catalog.ts";
 import { pansouProvider } from "./pansou.ts";
 import { searchgalProvider } from "./searchgal.ts";
 import { searxngProvider } from "./searxng.ts";
@@ -351,4 +352,75 @@ export function importProviders(input: unknown): { imported: number; skipped: { 
     }
   }
   return { imported, skipped };
+}
+
+export type CatalogStatus = CatalogEntry & { installed: boolean; enabled: boolean; needsSetup: boolean };
+
+/** 商店目录 + 本机安装状态。needsSetup 表示「需要自建服务但还没填 baseUrl」。 */
+export function catalogWithStatus(): CatalogStatus[] {
+  const rows = all<{ id: string; enabled: number; config: string }>(
+    "SELECT id, enabled, config FROM external_providers",
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return CATALOG.map((entry) => {
+    const row = byId.get(entry.id);
+    const cfg = row ? parseConfig(row.config) : {};
+    const hasBase = Boolean(pickStr(cfg.baseUrl));
+    return {
+      ...entry,
+      installed: Boolean(row),
+      enabled: row?.enabled === 1,
+      needsSetup: Boolean(entry.selfHosted) && !hasBase,
+    };
+  });
+}
+
+/**
+ * 一键安装：写入源定义并启用。
+ * 已存在时保留用户当前配置（baseUrl / token 之类填过就别清），只补目录里的缺省键。
+ * 需自建且还没填地址的，装进来但保持停用，免得每次搜索都刷一条错误。
+ */
+export function installCatalogEntry(id: string): { installed: boolean; needsSetup: boolean; message: string } {
+  const entry = findCatalogEntry(id);
+  if (!entry) throw new Error("商店里没有这个源");
+  const existing = all<{ config: string }>("SELECT config FROM external_providers WHERE id = ?", id)[0];
+  const merged = { ...entry.config, ...(existing ? parseConfig(existing.config) : {}) };
+  const needsSetup = Boolean(entry.selfHosted) && !pickStr(merged.baseUrl);
+  saveProvider({ id, label: entry.name, enabled: !needsSetup, config: merged });
+  return {
+    installed: true,
+    needsSetup,
+    message: needsSetup ? "已添加，填好实例地址后启用" : "已安装并启用",
+  };
+}
+
+/** 连通性自检：用当前配置真跑一次查询，失败把原因带回来。 */
+export async function testProvider(id: string): Promise<{ ok: boolean; hits: number; elapsedMs: number; error?: string }> {
+  const row = all<{ id: string; label: string; builtin: number; config: string }>(
+    "SELECT id, label, builtin, config FROM external_providers WHERE id = ?",
+    id,
+  )[0];
+  if (!row) throw new Error("源不存在");
+  const cfg = parseConfig(row.config);
+  const provider = row.builtin
+    ? BUILTINS.get(id)
+    : createGenericProvider({ id: row.id, label: row.label, timeoutMs: 0, config: cfg });
+  if (!provider) throw new Error("内置实现缺失，镜像版本可能过旧");
+
+  const timeoutMs = Number(cfg.timeoutMs ?? provider.defaults?.timeoutMs ?? 12_000) || 12_000;
+  const started = Date.now();
+  try {
+    const http = createHttp({ proxy: config.httpsProxy || config.httpProxy, timeoutMs, gapMs: 0 });
+    const hits = await provider.search({
+      query: pickStr(cfg.testQuery) || "test",
+      limit: 5,
+      config: cfg,
+      timeoutMs,
+      http,
+      log: () => {},
+    });
+    return { ok: true, hits: hits.length, elapsedMs: Date.now() - started };
+  } catch (err) {
+    return { ok: false, hits: 0, elapsedMs: Date.now() - started, error: err instanceof Error ? err.message : String(err) };
+  }
 }

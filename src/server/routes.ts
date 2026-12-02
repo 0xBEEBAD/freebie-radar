@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { deleteProvider, exportAllProviders, exportProvider, importProviders, listProviderRows, saveProvider, searchExternal } from "./external/index.ts";
+import { catalogWithStatus, deleteProvider, exportAllProviders, exportProvider, importProviders, installCatalogEntry, listProviderRows, saveProvider, searchExternal, testProvider } from "./external/index.ts";
 import { all, get, run, tx, dbRevision, type SqlValue } from "./db.ts";
 import { registerSecurity, registerPublicCache, limitUserAction, adminHostAllowed } from "./security.ts";
 import { reconcileSourceCategory, getSourceHints, getManualClassification } from "./source-settings.ts";
@@ -2230,6 +2230,25 @@ const fetchLimit = Math.min(Math.max(offset + limit * 3, 240), 600);
       })),
     }),
   );
+
+  /* 插件商店：目录 + 一键安装 + 连通自检 */
+  app.get("/api/external/catalog", (c) => c.json({ entries: catalogWithStatus() }));
+
+  app.post("/api/external/catalog/:id/install", (c) => {
+    try {
+      return c.json(installCatalogEntry(c.req.param("id")));
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.post("/api/external/providers/:id/test", async (c) => {
+    try {
+      return c.json(await testProvider(c.req.param("id")));
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
 
   /* 源定义分享：导出脱敏后的 JSON，导入支持单源 / {sources:[...]} / 摊平写法。 */
   app.get("/api/external/providers/export", (c) => c.json(exportAllProviders()));

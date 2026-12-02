@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Copy, Download, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { Copy, Download, Pencil, Plug, Plus, Save, Store, Trash2, X } from "lucide-react";
+import { ExternalStore } from "./ExternalStore.tsx";
 import { t } from "../lib/i18n.ts";
 
 type Row = { id: string; label: string; builtin: boolean; enabled: boolean; config: Record<string, unknown> };
@@ -28,6 +29,7 @@ export function ExternalProvidersPanel() {
   const [editJson, setEditJson] = useState("");
 
   const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<"store" | "installed">("store");
   const [sharing, setSharing] = useState(false);
   const [shareText, setShareText] = useState("");
   const [shareUrl, setShareUrl] = useState("");
@@ -184,6 +186,37 @@ export function ExternalProvidersPanel() {
 
   return (
     <div className="space-y-4">
+      <div className="flex items-center gap-1 rounded-lg border border-ink-200 bg-canvas p-0.5 text-[12px]">
+        <button
+          type="button"
+          onClick={() => setView("store")}
+          className={
+            "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors " +
+            (view === "store" ? "bg-surface text-accent shadow-sm" : "text-ink-600 hover:text-ink-950")
+          }
+        >
+          <Store size={13} />
+          {t("插件商店")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView("installed")}
+          className={
+            "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors " +
+            (view === "installed" ? "bg-surface text-accent shadow-sm" : "text-ink-600 hover:text-ink-950")
+          }
+        >
+          <Plug size={13} />
+          {t("已安装 ({n})", { n: rows?.length ?? 0 })}
+        </button>
+      </div>
+
+      {view === "store" ? (
+        <div className="panel p-4">
+          <ExternalStore onInstalled={() => void load()} />
+        </div>
+      ) : (
+      <>
       <div className="panel overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
           <div>
@@ -440,6 +473,8 @@ export function ExternalProvidersPanel() {
           {t("只吃 JSON 响应；需要 SSE、POST 表单或解析 HTML 的源得写成代码插件（src/server/external/）。")}
         </p>
       </div>
+      </>
+      )}
     </div>
   );
 }

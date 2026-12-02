@@ -150,12 +150,15 @@ export function createHttp(options: { proxy?: string; timeoutMs?: number; gapMs?
   async function raw(url: string, opts: FetchOptions = {}): Promise<HttpResponse> {
     await waitGap();
     const timeout = opts.timeoutMs ?? timeoutMs;
+    const startedAt = Date.now();
 
     if (CURL_OK) {
       try {
         return await viaCurl(url, opts, timeout, proxy);
-      } catch {
-        /* curl 失败就落到 fetch */
+      } catch (err) {
+        // curl 已经跑满超时就不再回退 fetch —— 否则同一个慢源要白等两倍超时。
+        // 只有"快速失败"（TLS 指纹、curl 不可用）才值得换 fetch 再试一次。
+        if (Date.now() - startedAt >= timeout * 0.8) throw err;
       }
     }
 

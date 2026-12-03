@@ -67,15 +67,58 @@ docker compose --profile cf up -d --build
 
 ## 环境变量速查
 
-`.env` 只管进程级变量；AI 模型、提示词、推送路由、屏蔽词等策略都在网页管理区热改，重启不丢。完整表格见 [README 的环境变量说明](https://github.com/ZiChuanLan/freebie-radar#环境变量说明env)，这里只列容易漏的几项：
+`.env` 只管进程级变量；AI 模型、提示词、推送路由、屏蔽词等策略都在网页管理区热改，重启不丢。
 
-| 变量 | 说明 |
+| 变量名 | 默认值 | 说明 |
+|---|---|---|
+| `PORT` / `HOST` | `8788` / `0.0.0.0` | HTTP 监听端口与地址 |
+| `DATABASE_PATH` | `./data/radar.db` | SQLite 路径（Docker 内固定 `/data/radar.db`） |
+| `ADMIN_TOKEN` | 留空（开放） | 管理区密码；**部署到公网强烈建议设置强密码** |
+| `ADMIN_HOSTS` | 留空 | 绑定专用管理域名，其他域名访问管理接口一律拒绝 |
+| `FLARESOLVERR_URL` | 留空 | FlareSolverr 地址，如 `http://flaresolverr:8191` |
+| `HTTP_PROXY` / `HTTPS_PROXY` | 留空 | 采集出口代理（海外服务器可留空） |
+| `PUSH_CHANNEL` | `none` | 设为 `telegram` 启用推送 |
+| `TELEGRAM_BOT_TOKEN` | 留空 | Telegram Bot Token（`@BotFather` 获取） |
+| `TELEGRAM_CHAT_ID` | 留空 | 接收推送的个人/群组 Chat ID |
+| `TELEGRAM_PROXY` | 留空 | 仅用于 Telegram 推送的代理 |
+| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | 留空 | 首次启动默认 AI 参数，之后推荐在网页「AI 引擎」修改 |
+| `AI_PROTOCOL` | 留空 | 留空沿用 Chat Completions（`/chat/completions`）；填 `response` 使用 Responses（`/responses`）。基础地址保留 `/v1`，不含具体接口路径 |
+| `PROMPT_URL` / `PROMPT_EXTRA_URL` | 留空 | 云端提示词地址（system / extra），改口径不用发版，见 [AI 语义审核](ai.md#云端提示词) |
+| `PROMPT_SYNC_MINUTES` | `0` | 云端提示词轮询间隔（分钟），`0` 只在启动时同步一次 |
+| `INGEST_TOKEN` | 留空（禁止写入） | 给 `scripts/pw-collect.mjs` 或油猴脚本回传数据的 Bearer Token |
+| `GITHUB_TOKEN` | 留空 | 可选，将 GitHub 采集限额从 60/h 提升到 5000/h |
+| `ENABLE_SCHEDULER` | `true` | 是否开启内置采集、攒批、每日精选与清理调度 |
+| `DAILY_CRON` / `DAILY_TOP_N` | `30 8 * * *` / `12` | 每日精选生成时间与条数 |
+| `SITE_MODE` | `auto` | 一键切换部署形态，见下 |
+| `GUEST_HIDDEN_CATEGORIES` | `pan,course` | 公开站对未登录访客隐藏的分类；自部署模式自动失效 |
+| `EPIC_CLAIMER_URL` | 留空 | 单独部署的 Epic 领取器地址，配上才显示入口卡片 |
+
+### 公开站 vs 自部署：只改一个变量
+
+`SITE_MODE` 决定整个站点的形态，其余配置会自动跟随：
+
+| | `SITE_MODE=selfhost`（自部署自用） | `SITE_MODE=public`（公开演示站） |
+|---|---|---|
+| 登录按钮 | 不显示，无需配 OAuth | 显示，需配 LINUX DO / GitHub OAuth |
+| 收藏/已读/屏蔽词 | 全局共享，存在本地 | 按登录用户隔离 |
+| 网盘/网课分类 | **全部可见** | 未登录访客不可见 |
+| 个人 RSS / Telegram Bot | 不需要 | 支持每个用户绑定自己的 |
+
+`auto`（默认）会看有没有配 OAuth：配了就按 `public` 跑，没配就按 `selfhost` 跑。
+
+所以自部署只要不填 OAuth 凭据，什么都不用改；想跑公开站就填 OAuth 并设 `SITE_MODE=public`。**不需要分别设置登录开关和分类可见性** —— `GUEST_HIDDEN_CATEGORIES` 只在 `public` 模式下生效，`selfhost` 下自动忽略。
+
+公开站若想连网盘/网课分类也公开（自行承担版权合规责任），设 `GUEST_HIDDEN_CATEGORIES=`（空值）即可。
+
+### 镜像标签
+
+| 标签 | 含义 |
 |---|---|
-| `ADMIN_TOKEN` | 管理区密码，公网部署必须设强密码 |
-| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | 首次启动的 AI 默认值，之后在「AI 引擎」里改 |
-| `AI_PROTOCOL` | 留空走 `/chat/completions`；`response` 走 `/responses`。基础地址只到 `/v1` |
-| `PROMPT_URL` / `PROMPT_EXTRA_URL` / `PROMPT_SYNC_MINUTES` | 云端提示词，改审核口径不用发版，见「AI 语义审核」一页 |
-| `ENABLE_SCHEDULER` | 关掉后只提供网页与 API，不跑采集/推送调度 |
+| `latest` | 最新构建（跟主干） |
+| `v1.3.0` | 对应 GitHub Release / git tag，生产环境建议固定到这种 |
+| `19eb371` | 构建时的 git 短 SHA，可精确回滚到某次提交 |
+
+镜像基于 `node:24-alpine` 多阶段构建，运行时只保留生产依赖与 `dist/web`，常驻内存约 80–100 MiB。
 
 ## 反向代理（Nginx / Caddy）
 

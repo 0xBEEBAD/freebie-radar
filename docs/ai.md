@@ -74,3 +74,19 @@ AI 输出严格 JSON 数组，每条包含：
 - `obtain` 六级获取方式：`free`（直接白嫖）、`conditional`（需注册/实名/签到/填表）、`lottery`（抽奖）、`trial`（短期试用）、`promo`（推广引流）、`paid`（需付费）；
 - `quality`（1–5 分）会自动参与最终综合评分校准；
 - 返回结果还会经过 `enforceFreebieEvidence` 证据校验与来源固定分类收口，且不会覆盖管理员的单条人工纠正。详见 [分类设置与人工纠正](classification.md)。
+
+## 云端提示词
+
+审核口径可以放在仓库外，改完不用发版：
+
+```bash
+PROMPT_URL=https://raw.githubusercontent.com/ZiChuanLan/radar-prompts/main/system.md
+PROMPT_EXTRA_URL=https://raw.githubusercontent.com/ZiChuanLan/radar-prompts/main/extra.md
+PROMPT_SYNC_MINUTES=10   # 0 = 只在启动时同步一次
+```
+
+- 启动时同步一次，之后按 `PROMPT_SYNC_MINUTES` 轮询，请求带 `If-None-Match`，304 不写库
+- 拉取失败、内容为空、超过 20000 字或非 https 时**保留上一版**，只记录 `lastError`
+- 状态与手动触发：`GET /api/ai/prompt-sync` 看状态，`POST /api/ai/prompt-sync` 立即同步（均需 ADMIN_TOKEN）
+- 自定义 `systemPrompt` 时，服务端仍会自动补上分类清单（`category` 取值与细类说明来自 `src/shared/taxonomy.ts`），所以提示词里不用重复写
+- 提示词只负责语义判断；形态 `kind` 还会被证据规则二次校验（`src/server/enrich/classify.ts`），仓库 URL、价格、兑换码这类硬事实不会被提示词推翻

@@ -23,6 +23,12 @@ export default defineConfig({
     ],
     sidebar: [
       {
+        text: "总览",
+        items: [
+          { text: "能力清单", link: "/features" },
+        ],
+      },
+      {
         text: "上手与运维",
         items: [
           { text: "部署与运维", link: "/deploy" },
@@ -46,6 +52,13 @@ export default defineConfig({
           { text: "数据源与可达性", link: "/data-sources" },
           { text: "多路由推送系统", link: "/push" },
           { text: "时效性与价格筛选", link: "/timing" },
+        ],
+      },
+      {
+        text: "工具与采集",
+        items: [
+          { text: "命令行工具", link: "/cli" },
+          { text: "登录态站点采集", link: "/login-sites" },
         ],
       },
       {
